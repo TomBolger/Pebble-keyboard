@@ -1,0 +1,33 @@
+{
+  "name": "keyboard-example",
+  "author": "Tom Bolger",
+  "version": "1.0.0",
+  "private": true,
+  "keywords": [
+    "pebble-app"
+  ],
+  "dependencies": {
+    "pebble-keyboard": "file:.."
+  },
+  "pebble": {
+    "displayName": "Keyboard",
+    "uuid": "3c1b8f0a-6d2e-4a57-9b13-5e7a0c4d9f21",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}
