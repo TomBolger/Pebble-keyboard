@@ -49,8 +49,10 @@ typedef struct KbLayout {
   int16_t field_bottom;     // the field grows up from here
   uint8_t field_max_lines;
   int16_t title_y; // the top of the title line
-  // Round: the half moon of the space bar, the lower half of an ellipse hanging from its top edge
-  int16_t moon_cx, moon_top, moon_rx, moon_ry;
+  // Round: the space bar, the cap of the screen's circle below moon_top, inset by a key gap.
+  // moon_r is that circle's radius about (moon_cx, moon_cy); moon_rx is the half width of its flat
+  // top and moon_ry its depth.
+  int16_t moon_cx, moon_cy, moon_r, moon_top, moon_rx, moon_ry;
 } KbLayout;
 
 #define KB_LINE_H    20

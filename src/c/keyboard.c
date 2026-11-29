@@ -18,6 +18,8 @@
 #define KB_REPEAT_MS         90
 #define KB_WORD_DELETE_AFTER 12 // repeats (about 1.5 s with the delay) before delete takes words
 #define KB_DOUBLE_TAP_MS     400
+#define KB_BUTTON_HOLD_MS    400
+#define KB_BUTTON_WORD_MS    180
 #define KB_SLIDE_HOLD        3
 #define KB_SPACE_DRAG_START  6
 #define KB_FIELD_DRAG_START  6
@@ -68,6 +70,8 @@ typedef struct Keyboard {
   bool finished;
   AppTimer *shift_timer;
   AppTimer *repeat_timer;
+  AppTimer *button_timer; // Up or Down held: steps a word at a time
+  int8_t button_dir;
 
   bool press_active;
   KbHit pressed;
@@ -681,19 +685,20 @@ static void prv_draw_key(Keyboard *k, GContext *ctx, GRect rect, const char *lab
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
-// The half moon: the lower half of an ellipse, a scanline at a time
+// The space bar: the screen's circle, antialiased, with everything above its flat top painted
+// back over. Drawn before the rest, which sits above it.
 static void prv_draw_moon(Keyboard *k, GContext *ctx, bool pressed) {
   const KbLayout *l = &k->layout;
+  graphics_context_set_antialiased(ctx, true);
   graphics_context_set_fill_color(ctx, pressed ? k->accent : GColorWhite);
-  int ry = l->moon_ry;
-  for (int dy = 0; dy < ry; dy++) {
-    int half = l->moon_rx * kb_isqrt(ry * ry - dy * dy) / ry;
-    graphics_fill_rect(ctx, GRect(l->moon_cx - half, l->moon_top + dy, half * 2, 1), 0,
-                       GCornerNone);
-  }
+  graphics_fill_circle(ctx, GPoint(l->moon_cx, l->moon_cy), l->moon_r);
+  graphics_context_set_fill_color(ctx, GColorDarkGray);
+  graphics_fill_rect(ctx, GRect(0, 0, l->width, l->moon_top), 0, GCornerNone);
+  // Centred in the depth of the cap
   graphics_context_set_text_color(ctx, pressed ? GColorWhite : GColorDarkGray);
   graphics_draw_text(ctx, "space", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(l->moon_cx - l->moon_rx, l->moon_top - 1, l->moon_rx * 2, 16),
+                     GRect(l->moon_cx - l->moon_rx, l->moon_top + l->moon_ry / 2 - 11,
+                           l->moon_rx * 2, 16),
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
@@ -933,6 +938,10 @@ static void prv_draw(Layer *layer, GContext *ctx) {
   GRect bounds = layer_get_bounds(layer);
   graphics_context_set_fill_color(ctx, GColorDarkGray);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+  if (k->layout.round) {
+    KbHit space = {KbTargetKey, 4, 0};
+    prv_draw_moon(k, ctx, k->press_active && prv_hit_equal(space, k->pressed));
+  }
 
   if (k->title[0]) {
     int title_x = 0;
@@ -957,8 +966,7 @@ static void prv_draw(Layer *layer, GContext *ctx) {
       KbHit here = {KbTargetKey, (int8_t)r, (int8_t)i};
       bool pressed = k->press_active && prv_hit_equal(here, k->pressed);
       if (key->kind == KbKindSpace && k->layout.round) {
-        prv_draw_moon(k, ctx, pressed);
-        continue;
+        continue; // drawn first
       }
       bool special = key->kind != KbKindChar && key->kind != KbKindSpace;
       bool accent = key->kind == KbKindSend ||
@@ -1270,6 +1278,88 @@ static void prv_window_disappear(Window *window) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Buttons: Up and Down move the cursor a character at a time, and a word at a time when held
+
+static bool prv_is_space(char c) {
+  return c == ' ' || c == '\n';
+}
+
+static void prv_step_char(Keyboard *k, int dir) {
+  if (dir > 0 && k->draft[k->cursor]) {
+    k->cursor = (uint16_t)kb_text_next_char(k->draft, k->cursor);
+  } else if (dir < 0 && k->cursor > 0) {
+    k->cursor = (uint16_t)kb_text_prev_char(k->draft, k->cursor);
+  }
+}
+
+// Forward to the end of the next word, back to the start of the previous one
+static void prv_step_word(Keyboard *k, int dir) {
+  if (dir > 0) {
+    while (k->draft[k->cursor] && prv_is_space(k->draft[k->cursor])) {
+      prv_step_char(k, 1);
+    }
+    while (k->draft[k->cursor] && !prv_is_space(k->draft[k->cursor])) {
+      prv_step_char(k, 1);
+    }
+  } else {
+    while (k->cursor > 0 && prv_is_space(k->draft[k->cursor - 1])) {
+      prv_step_char(k, -1);
+    }
+    while (k->cursor > 0 && !prv_is_space(k->draft[k->cursor - 1])) {
+      prv_step_char(k, -1);
+    }
+  }
+}
+
+static void prv_button_moved(Keyboard *k, uint16_t before) {
+  if (k->cursor != before) {
+    prv_cursor_moved(k);
+    prv_refresh_strip(k);
+  }
+}
+
+static int prv_button_dir(ClickRecognizerRef recognizer) {
+  return click_recognizer_get_button_id(recognizer) == BUTTON_ID_UP ? -1 : 1;
+}
+
+static void prv_button_click(ClickRecognizerRef recognizer, void *context) {
+  Keyboard *k = context;
+  uint16_t before = k->cursor;
+  prv_step_char(k, prv_button_dir(recognizer));
+  prv_button_moved(k, before);
+}
+
+static void prv_button_word(void *context) {
+  Keyboard *k = context;
+  uint16_t before = k->cursor;
+  prv_step_word(k, k->button_dir);
+  prv_button_moved(k, before);
+  k->button_timer = app_timer_register(KB_BUTTON_WORD_MS, prv_button_word, k);
+}
+
+static void prv_button_hold(ClickRecognizerRef recognizer, void *context) {
+  Keyboard *k = context;
+  prv_cancel_timer(&k->button_timer);
+  k->button_dir = (int8_t)prv_button_dir(recognizer);
+  prv_button_word(k);
+}
+
+static void prv_button_release(ClickRecognizerRef recognizer, void *context) {
+  (void)recognizer;
+  Keyboard *k = context;
+  prv_cancel_timer(&k->button_timer);
+}
+
+static void prv_click_config(void *context) {
+  (void)context;
+  window_single_click_subscribe(BUTTON_ID_UP, prv_button_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_button_click);
+  window_long_click_subscribe(BUTTON_ID_UP, KB_BUTTON_HOLD_MS, prv_button_hold, prv_button_release);
+  window_long_click_subscribe(BUTTON_ID_DOWN, KB_BUTTON_HOLD_MS, prv_button_hold,
+                              prv_button_release);
+}
+
 static void prv_window_load(Window *window) {
   Keyboard *k = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
@@ -1297,6 +1387,7 @@ static void prv_window_unload(Window *window) {
   k->finished = true;
   prv_reset_press(k);
   prv_cancel_timer(&k->shift_timer);
+  prv_cancel_timer(&k->button_timer);
   if (k->subscribed) {
     touch_service_unsubscribe();
     k->subscribed = false;
@@ -1357,6 +1448,7 @@ Window *keyboard_window_push(const KeyboardConfig *config) {
   window_set_background_color(window, GColorDarkGray);
   // The window's own touch handling would act on what the keys cover
   window_set_touch_bridge_disabled(window, true);
+  window_set_click_config_provider_with_context(window, prv_click_config, k);
   kb_window_set_handlers(window, (WindowHandlers){
                                      .load = prv_window_load,
                                      .appear = prv_window_appear,

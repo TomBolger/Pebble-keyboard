@@ -108,6 +108,8 @@ own window subscribes again from that window's appear handler.
 - A tap on the field puts the cursor there; dragging along the field moves it, and
   dragging up and down scrolls it when the text is longer than the field.
 - A drag along the space bar moves the cursor a character at a time.
+- Up and Down move the cursor back and forward a character at a time. Held, they move it a
+  word at a time: back to the start of a word, forward to its end.
 - Delete fires at once and repeats while held, taking words after a second and a half.
 - A drag across two or more other letters is a swipe: the word is typed with a space after
   it, and the best alternatives are in the strip.
@@ -150,8 +152,9 @@ rest, and the bottom row left margins either side of a wide space bar.
   row, about one and a half letters.
 - Shift is on the bottom row with `123`, comma, period and send. Comma and period are
   letters in size, and shift, `123` and send share the rest of the row.
-- The space bar is a half moon at the very bottom of the circle, the lower half of an
-  ellipse. A drag along it moves the cursor.
+- The space bar is the cap of the circle below the keys: as wide as the row above it, its
+  edge a key gap inside the display's own, drawn antialiased. A drag along it moves the
+  cursor.
 - The text field is a pill of up to two lines, the suggestions are above the keys, and the
   title is above the field.
 

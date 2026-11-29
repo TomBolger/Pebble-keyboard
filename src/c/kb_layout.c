@@ -112,18 +112,21 @@ static void prv_round(KbLayout *l, int size) {
   prv_set_key(row, 4, KbKindSend, -1, '\0', edge + pitch * 2, x + w, row->top, rh);
   row->count = 5;
 
-  // The space bar is a half moon at the bottom of the circle
-  l->moon_top = (int16_t)(top0 + 4 * rh);
+  // The space bar is the cap of the circle below the keys, a key gap inside the display's edge
+  l->moon_top = (int16_t)(top0 + 4 * rh + 1);
   l->moon_cx = (int16_t)(l->width / 2);
-  l->moon_ry = (int16_t)MIN(SCALE(27, size), l->height - 3 - l->moon_top);
-  l->moon_rx = (int16_t)SCALE(70, size);
+  l->moon_cy = (int16_t)(l->height / 2);
+  l->moon_r = (int16_t)(size / 2 - inset - 1);
+  int dy = l->moon_top - l->moon_cy;
+  l->moon_rx = (int16_t)(dy < l->moon_r ? kb_isqrt(l->moon_r * l->moon_r - dy * dy) : 0);
+  l->moon_ry = (int16_t)MAX(0, l->moon_cy + l->moon_r - l->moon_top);
   row = &l->rows[4];
-  prv_row_init(row, l->moon_top, l->height - l->moon_top);
+  prv_row_init(row, l->moon_top - 1, l->height - l->moon_top + 1);
   row->keys[0] = (KbKey){
     .kind = KbKindSpace,
     .index = -1,
-    .rect =
-        {(int16_t)(l->moon_cx - l->moon_rx), l->moon_top, (int16_t)(l->moon_rx * 2), l->moon_ry},
+    .rect = {(int16_t)(l->moon_cx - l->moon_rx), l->moon_top, (int16_t)(l->moon_rx * 2),
+             l->moon_ry},
     .x0 = 0,
     .x1 = (int16_t)l->width,
   };
