@@ -125,8 +125,8 @@ static void prv_round(KbLayout *l, int size) {
   row->keys[0] = (KbKey){
     .kind = KbKindSpace,
     .index = -1,
-    .rect = {(int16_t)(l->moon_cx - l->moon_rx), l->moon_top, (int16_t)(l->moon_rx * 2),
-             l->moon_ry},
+    .rect =
+        {(int16_t)(l->moon_cx - l->moon_rx), l->moon_top, (int16_t)(l->moon_rx * 2), l->moon_ry},
     .x0 = 0,
     .x1 = (int16_t)l->width,
   };

@@ -696,10 +696,10 @@ static void prv_draw_moon(Keyboard *k, GContext *ctx, bool pressed) {
   graphics_fill_rect(ctx, GRect(0, 0, l->width, l->moon_top), 0, GCornerNone);
   // Centred in the depth of the cap
   graphics_context_set_text_color(ctx, pressed ? GColorWhite : GColorDarkGray);
-  graphics_draw_text(ctx, "space", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(l->moon_cx - l->moon_rx, l->moon_top + l->moon_ry / 2 - 11,
-                           l->moon_rx * 2, 16),
-                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  graphics_draw_text(
+      ctx, "space", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+      GRect(l->moon_cx - l->moon_rx, l->moon_top + l->moon_ry / 2 - 11, l->moon_rx * 2, 16),
+      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
 // Shift is a drawn up arrow: outline when off, filled when on, with a bar underneath for caps
@@ -1450,10 +1450,10 @@ Window *keyboard_window_push(const KeyboardConfig *config) {
   window_set_touch_bridge_disabled(window, true);
   window_set_click_config_provider_with_context(window, prv_click_config, k);
   kb_window_set_handlers(window, (WindowHandlers){
-                                     .load = prv_window_load,
-                                     .appear = prv_window_appear,
-                                     .disappear = prv_window_disappear,
-                                     .unload = prv_window_unload,
+                                   .load = prv_window_load,
+                                   .appear = prv_window_appear,
+                                   .disappear = prv_window_disappear,
+                                   .unload = prv_window_unload,
                                  });
   kb_window_push(window);
   return window;

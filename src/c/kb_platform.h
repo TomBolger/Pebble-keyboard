@@ -30,7 +30,7 @@ size_t kb_data_read(uint32_t offset, void *buffer, size_t size);
 #define KB_IMPLEMENTATION
 #include "kb_firmware.h"
 
-#else  // the SDK
+#else // the SDK
 
 #include <pebble.h>
 
