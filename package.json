@@ -1,0 +1,59 @@
+{
+  "name": "pebble-keyboard",
+  "author": "Tom Bolger <tombolger@gmail.com>",
+  "version": "1.0.0",
+  "description": "An on-screen touch keyboard for Pebble apps, with suggestions, autocorrect and swipe typing",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TomBolger/pebble-keyboard.git"
+  },
+  "files": [
+    "dist.zip"
+  ],
+  "keywords": [
+    "pebble-package",
+    "keyboard",
+    "touch",
+    "text-entry"
+  ],
+  "dependencies": {},
+  "pebble": {
+    "projectType": "package",
+    "sdkVersion": "3",
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "raw",
+          "name": "KB_WORDS",
+          "file": "data/kb_words.bin",
+          "targetPlatforms": [
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "raw",
+          "name": "KB_WORDS",
+          "file": "data/none.bin",
+          "targetPlatforms": [
+            "aplite",
+            "basalt",
+            "chalk",
+            "diorite",
+            "flint"
+          ]
+        }
+      ]
+    }
+  }
+}
