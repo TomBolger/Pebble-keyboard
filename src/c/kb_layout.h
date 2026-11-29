@@ -58,6 +58,7 @@ typedef struct KbLayout {
 #define KB_LINE_H    20
 #define KB_FIELD_PAD 2
 #define KB_STRIP_H   22
+#define KB_FIELD_GAP 3 // above the field, where the keyboard's colour begins
 
 typedef enum KbTarget {
   KbTargetNone,
@@ -72,11 +73,16 @@ typedef struct KbHit {
   int8_t index;   // KbTargetKey: the key in its row; KbTargetSuggestion: the slot
 } KbHit;
 
-//! Lays the keys out for a screen. Round screens get the round layout.
-void kb_layout_compute(KbLayout *layout, int width, int height, bool round);
+//! Lays the keys out for a screen. Round screens get the round layout. An overlay is the keyboard
+//! over the app's own content, which is left as much of the screen as the keys can spare; the
+//! title does not fit in it.
+void kb_layout_compute(KbLayout *layout, int width, int height, bool round, bool overlay);
 
 //! The text field with this many lines
 KbRect kb_layout_field(const KbLayout *layout, int lines);
+
+//! The top of everything the keyboard draws, when the text field has this many lines
+int kb_layout_top(const KbLayout *layout, int lines);
 
 //! The slot's rect in the suggestion strip
 KbRect kb_layout_strip_slot(const KbLayout *layout, int slot);

@@ -72,7 +72,7 @@ static void prv_test_swipe(void) {
 
   // With the path of a finger through the keys' centres, as the layout puts them
   KbLayout l;
-  kb_layout_compute(&l, 260, 260, true);
+  kb_layout_compute(&l, 260, 260, true, false);
   const char *rows[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
   const char *path = "helo";
   uint8_t xs[8];

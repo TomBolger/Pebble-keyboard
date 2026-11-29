@@ -21,9 +21,9 @@ static bool prv_inside_circle(const KbLayout *l, int x, int y) {
   return dx * dx + dy * dy <= (l->width / 2) * (l->width / 2);
 }
 
-static void prv_test_round(void) {
+static void prv_test_round(bool overlay) {
   KbLayout l;
-  kb_layout_compute(&l, 260, 260, true);
+  kb_layout_compute(&l, 260, 260, true, overlay);
   CHECK(l.row_count == 5);
   CHECK(l.rows[0].count == 10 && l.rows[1].count == 9 && l.rows[2].count == 8);
   CHECK(l.rows[3].count == 5 && l.rows[4].count == 1);
@@ -86,10 +86,11 @@ static void prv_test_round(void) {
   CHECK(space && space->rect.y > l.rows[3].bottom - 1);
   CHECK(l.moon_top + l.moon_ry <= 260);
 
-  // The keys are big enough to hit: 22 px wide and 24 tall at least on a 260 px screen
+  // The keys are big enough to hit: 22 px wide and 24 tall at least on a 260 px screen, 22 in the
+  // overlay
   for (int r = 0; r < 4; r++) {
     for (int i = 0; i < l.rows[r].count; i++) {
-      CHECK(l.rows[r].keys[i].rect.w >= 22 && l.rows[r].keys[i].rect.h >= 24);
+      CHECK(l.rows[r].keys[i].rect.w >= 22 && l.rows[r].keys[i].rect.h >= (overlay ? 22 : 24));
     }
   }
   // The text field and the strip are on the screen
@@ -97,11 +98,18 @@ static void prv_test_round(void) {
   KbRect field = kb_layout_field(&l, l.field_max_lines);
   CHECK(prv_inside_circle(&l, field.x, field.y));
   CHECK(prv_inside_circle(&l, field.x + field.w, field.y));
+  CHECK(kb_layout_top(&l, 2) == field.y - KB_FIELD_GAP);
+  if (overlay) {
+    // The space bar is a cap deep enough for its label, and the top of the circle stays the app's:
+    // Pebblegram 3.8 left 88 px over one line of text and 68 over two
+    CHECK(l.moon_ry >= 24);
+    CHECK(kb_layout_top(&l, 1) >= 84 && kb_layout_top(&l, 2) >= 64);
+  }
 }
 
 static void prv_test_rect(void) {
   KbLayout l;
-  kb_layout_compute(&l, 200, 228, false);
+  kb_layout_compute(&l, 200, 228, false, false);
   CHECK(l.row_count == 4);
   CHECK(l.rows[0].count == 10 && l.rows[1].count == 9 && l.rows[2].count == 9);
   CHECK(l.rows[3].count == 5);
@@ -110,9 +118,21 @@ static void prv_test_rect(void) {
   CHECK(l.rows[3].bottom <= 228);
 }
 
+static void prv_test_rect_overlay(void) {
+  KbLayout l;
+  kb_layout_compute(&l, 200, 228, false, true);
+  CHECK(l.row_count == 4);
+  CHECK(l.rows[0].count == 10 && l.rows[2].keys[8].kind == KbKindDelete);
+  // The rows of Pebblegram 3.8: 22 px, the keys 91 px from the bottom, the field 3 lines at most
+  CHECK(l.rows[0].bottom - l.rows[0].top == 22 && l.rows[3].bottom == 225);
+  CHECK(l.rows[0].top == 137 && l.strip.y == 115 && l.field_bottom == 113);
+  CHECK(kb_layout_top(&l, 1) == 86 && kb_layout_top(&l, 3) == 46);
+  CHECK(l.field_max_lines == 3);
+}
+
 static void prv_test_hit(void) {
   KbLayout l;
-  kb_layout_compute(&l, 260, 260, true);
+  kb_layout_compute(&l, 260, 260, true, false);
   // The middle of each key hits it, whatever the layer
   for (int r = 0; r < l.row_count; r++) {
     for (int i = 0; i < l.rows[r].count; i++) {
@@ -145,7 +165,7 @@ static void prv_test_word_point(void) {
   int wx;
   int wy;
   for (int round = 0; round < 2; round++) {
-    kb_layout_compute(&l, round ? 260 : 200, round ? 260 : 228, round);
+    kb_layout_compute(&l, round ? 260 : 200, round ? 260 : 228, round, false);
     // The middle of q is in the first half key's neighbourhood, of p in the last
     KbRect q = l.rows[0].keys[0].rect;
     kb_layout_word_point(&l, q.x + q.w / 2, q.y + q.h / 2, &wx, &wy);
@@ -169,8 +189,10 @@ static void prv_test_word_point(void) {
 }
 
 int main(void) {
-  prv_test_round();
+  prv_test_round(false);
+  prv_test_round(true);
   prv_test_rect();
+  prv_test_rect_overlay();
   prv_test_hit();
   prv_test_word_point();
   if (s_failures) {

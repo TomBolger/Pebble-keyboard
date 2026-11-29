@@ -3,6 +3,7 @@
 
 // Prints the key centres of a layout as "row index kind char x y", for driving an emulator.
 // cc -I../src/c -o layout_dump layout_dump.c ../src/c/kb_layout.c && ./layout_dump 260 260 round
+// An optional fourth argument, overlay, is the layout of the keyboard layer.
 
 #include "kb_layout.h"
 
@@ -15,7 +16,8 @@ int main(int argc, char **argv) {
     return 1;
   }
   KbLayout l;
-  kb_layout_compute(&l, atoi(argv[1]), atoi(argv[2]), strcmp(argv[3], "round") == 0);
+  kb_layout_compute(&l, atoi(argv[1]), atoi(argv[2]), strcmp(argv[3], "round") == 0,
+                    argc > 4 && strcmp(argv[4], "overlay") == 0);
   for (int r = 0; r < l.row_count; r++) {
     for (int i = 0; i < l.rows[r].count; i++) {
       const KbKey *k = &l.rows[r].keys[i];
