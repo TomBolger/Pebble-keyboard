@@ -1227,8 +1227,12 @@ static void prv_touch_handler(const TouchEvent *event, void *context) {
   if (!event || k->finished) {
     return;
   }
-  // A touch that only woke the screen shouldn't do anything
-  if (event->type == TouchEvent_Touchdown && kb_touch_is_wake_only(event)) {
+  // A touch that only woke the screen does nothing, from its touchdown to its liftoff
+  if (kb_touch_is_wake_only(event)) {
+    if (event->type == TouchEvent_Touchdown) {
+      prv_reset_press(k); // nor does a press whose liftoff never came
+      prv_dirty(k);
+    }
     return;
   }
   GPoint origin = layer_convert_point_to_screen(k->layer, GPointZero);
