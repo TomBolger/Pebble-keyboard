@@ -1398,6 +1398,8 @@ static void prv_window_unload(Window *window) {
   layer_destroy(k->layer);
   KeyboardCancelCallback on_cancel = k->config.on_cancel;
   void *context = k->config.context;
+  // The text calls find no keyboard from now on, on_cancel included
+  window_set_user_data(window, NULL);
   kb_free(k->draft);
   kb_free(k);
   // The window stack is still working with the window

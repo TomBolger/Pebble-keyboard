@@ -83,5 +83,6 @@ Window *keyboard_window_push(const KeyboardConfig *config);
 //! at its end. The text is cut to the keyboard's maximum.
 void keyboard_window_set_text(Window *window, const char *text);
 
-//! Copies the text into buffer, always with its NUL, and returns its length
+//! Copies the text into buffer, always with its NUL, and returns its length. Once the keyboard has
+//! closed, from on_cancel on, the text is empty.
 size_t keyboard_window_get_text(Window *window, char *buffer, size_t size);
