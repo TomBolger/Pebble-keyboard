@@ -27,6 +27,7 @@ size_t kb_data_read(uint32_t offset, void *buffer, size_t size);
 #elif defined(KEYBOARD_FIRMWARE)
 
 // Everything the keyboard takes from applib, from PebbleOS's glue
+#define KB_IMPLEMENTATION
 #include "kb_firmware.h"
 
 #else  // the SDK
