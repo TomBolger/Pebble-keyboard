@@ -17,7 +17,7 @@ It also runs inside PebbleOS: the firmware builds these same source files, as it
 | --- | --- | --- |
 | gabbro (Pebble Round 2) | round | the keyboard, laid out for the circle |
 | emery (Pebble Time 2) | rectangular | the keyboard, as a phone keyboard |
-| aplite, basalt, chalk, diorite, flint | | nothing to type on: `keyboard_is_supported()` is false and `keyboard_window_push()` returns `NULL`. About 100 bytes of code. |
+| aplite, basalt, chalk, diorite, flint | | nothing to type on: `keyboard_is_supported()` is false and `keyboard_window_push()` returns `NULL`. A few bytes of code. |
 
 The word list is a 100 KB resource that is in the app on gabbro and emery only. The code
 adds about 15 KB on those two.
@@ -168,7 +168,7 @@ The word list, its autocorrect and the swipe shapes are in `src/resources/data/k
 a resource of the package: 22,000 words with frequencies, in a format that is streamed
 from flash. Nothing is held in RAM while it is not being asked: a completion allocates
 630 bytes while it runs, a correction 300 and a swipe 1.6 KB, and the keyboard's own state
-is about 1.7 KB plus the text. Building the list into the code instead would put 100 KB in
+is 1.4 KB plus the text, from the heap while the window is up. Building the list into the code instead would put 100 KB in
 the app's RAM on every launch.
 
 `tools/build-kb-words.py` builds it, from the `wordfreq` package. The list is CC BY-SA 4.0
