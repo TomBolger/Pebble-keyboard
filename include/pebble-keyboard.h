@@ -120,9 +120,14 @@ Layer *keyboard_layer_get_layer(KeyboardLayer *keyboard);
 int16_t keyboard_layer_get_top(KeyboardLayer *keyboard);
 
 //! The app forwards its touch events here, from its own touch service handler. Returns true when
-//! the keyboard took the event, which is every one of a touch that began on the keyboard, a swipe
-//! that goes above it too. False means the touch is the app's, to scroll its content, say.
+//! the keyboard took the event: every one of a touch that landed on the keyboard, wherever it goes,
+//! a swipe up into the content included, and every one of a touch that only woke the screen, which
+//! nothing should act on. False means the touch is the app's, to scroll its content, say.
 bool keyboard_layer_handle_touch(KeyboardLayer *keyboard, const TouchEvent *event);
+
+//! Ends the touch under way as if it had never landed, a held delete with it. Call it when the
+//! window disappears, as the rest of that touch goes elsewhere.
+void keyboard_layer_cancel_touch(KeyboardLayer *keyboard);
 
 //! Call from the window's click config provider for Up and Down, which move the cursor a
 //! character at a time, and a word at a time when held. Back and Select stay the app's.

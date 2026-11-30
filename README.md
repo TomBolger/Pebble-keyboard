@@ -116,6 +116,7 @@ void keyboard_layer_destroy(KeyboardLayer *keyboard);
 Layer *keyboard_layer_get_layer(KeyboardLayer *keyboard);
 int16_t keyboard_layer_get_top(KeyboardLayer *keyboard);
 bool keyboard_layer_handle_touch(KeyboardLayer *keyboard, const TouchEvent *event);
+void keyboard_layer_cancel_touch(KeyboardLayer *keyboard);
 void keyboard_layer_click_config(KeyboardLayer *keyboard);
 void keyboard_layer_set_text(KeyboardLayer *keyboard, const char *text);
 size_t keyboard_layer_get_text(KeyboardLayer *keyboard, char *buffer, size_t size);
@@ -127,9 +128,12 @@ size_t keyboard_layer_get_text(KeyboardLayer *keyboard, char *buffer, size_t siz
   `on_resize` is called with the new top: lay your content out again there. It is not called
   while the layer is being created; ask for the top then.
 - The layer never subscribes to touch: you own the touch service, and forward every event to
-  `keyboard_layer_handle_touch()`. It returns `true` for the events of a touch that began on
-  the keyboard, a swipe that goes up into your content included, and `false` for the rest,
-  which are yours to scroll with.
+  `keyboard_layer_handle_touch()`. It returns `true` for the events of a touch that landed on
+  the keyboard, wherever it goes, a swipe up into your content included, and for those of a
+  touch that only woke the screen, which nothing should act on; `false` for the rest, which
+  are yours to scroll with. When your window disappears, call
+  `keyboard_layer_cancel_touch()`: the rest of the touch under way goes elsewhere, and a
+  delete held down would go on deleting.
 - Call `keyboard_layer_click_config()` from your click config provider to give Up and Down to
   the keyboard, for moving the cursor. Back and Select stay yours.
 - `on_submit` works as before, but there is no window to close: when it returns `true` the

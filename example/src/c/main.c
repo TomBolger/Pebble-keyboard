@@ -121,6 +121,7 @@ static void prv_list_appear(Window *window) {
 }
 
 static void prv_list_disappear(Window *window) {
+  keyboard_layer_cancel_touch(s_keyboard);
   touch_service_unsubscribe();
 }
 

@@ -80,6 +80,7 @@ struct KeyboardLayer {
   AppTimer *button_timer; // Up or Down held: steps a word at a time
   int8_t button_dir;
 
+  bool touch_owned; // the touch under way landed on the keyboard
   bool press_active;
   KbHit pressed;
   uint8_t repeats;   // delete repeats so far in this press
@@ -1286,21 +1287,36 @@ static void prv_touch_up(Keyboard *k, GPoint point, KbHit hit) {
   prv_dirty(k);
 }
 
+void keyboard_layer_cancel_touch(KeyboardLayer *k) {
+  if (k && k->touch_owned) {
+    prv_reset_press(k);
+    k->touch_owned = false;
+    prv_dirty(k);
+  }
+}
+
 static bool prv_handle_touch(Keyboard *k, const TouchEvent *event) {
   // A touch that only woke the screen does nothing, from its touchdown to its liftoff, and is
   // no one else's either
   if (kb_touch_is_wake_only(event)) {
     if (event->type == TouchEvent_Touchdown) {
-      prv_reset_press(k); // nor does a press whose liftoff never came
-      prv_dirty(k);
+      keyboard_layer_cancel_touch(k); // nor does a press whose liftoff never came
     }
     return true;
   }
   GPoint origin = layer_convert_point_to_screen(k->layer, GPointZero);
   GPoint point = GPoint(event->x - origin.x, event->y - origin.y);
-  // A touch is the keyboard's from where it lands to where it lifts, wherever it goes
-  if (event->type == TouchEvent_Touchdown ? point.y < k->top : !k->press_active) {
+  // A touch is the keyboard's from where it lands to where it lifts, wherever it goes, and a new
+  // one ends a press whose liftoff never came, wherever it lands
+  if (event->type == TouchEvent_Touchdown) {
+    keyboard_layer_cancel_touch(k);
+    k->touch_owned = point.y >= k->top;
+  }
+  if (!k->touch_owned) {
     return false;
+  }
+  if (event->type == TouchEvent_Liftoff) {
+    k->touch_owned = false;
   }
   KbHit hit = kb_layout_hit(&k->layout, point.x, point.y);
   switch (event->type) {
@@ -1432,7 +1448,7 @@ static void prv_window_appear(Window *window) {
 
 static void prv_window_disappear(Window *window) {
   Keyboard *k = window_get_user_data(window);
-  prv_reset_press(k);
+  keyboard_layer_cancel_touch(k);
   if (k->subscribed) {
     touch_service_unsubscribe();
     k->subscribed = false;
@@ -1650,6 +1666,10 @@ bool keyboard_layer_handle_touch(KeyboardLayer *keyboard, const TouchEvent *even
   (void)keyboard;
   (void)event;
   return false;
+}
+
+void keyboard_layer_cancel_touch(KeyboardLayer *keyboard) {
+  (void)keyboard;
 }
 
 void keyboard_layer_click_config(KeyboardLayer *keyboard) {
