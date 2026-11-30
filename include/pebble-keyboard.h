@@ -5,7 +5,7 @@
 
 //! @file pebble-keyboard.h
 //! An on-screen touch keyboard, with a text field above the keys: in a window of its own, or as
-//! a layer over the app's own window, which keeps the rest of the screen.
+//! a layer in the app's own window, which fills it or leaves the app the top of the screen.
 //!
 //! Qwerty letters, shift and caps lock, number and symbol pages, a suggestion strip, autocorrect
 //! and swipe typing, from an English word list of about 22,000 words kept in a resource. Keys
@@ -23,7 +23,9 @@
 //! While its window is on screen the keyboard window owns the touch service: it subscribes when
 //! the window appears and unsubscribes when it goes, so an app that uses
 //! touch_service_subscribe() for itself subscribes again from its own window's appear handler.
-//! The keyboard layer never subscribes: the app forwards the touches it gets.
+//! The keyboard layer never subscribes: the app forwards the touches it gets, and turns its
+//! window's touch bridge off with window_set_touch_bridge_disabled(), as the keyboard window does,
+//! so that a tap on a key is not a button press too.
 
 #ifdef KEYBOARD_FIRMWARE
 #include "kb_firmware.h"
@@ -41,10 +43,10 @@
 #define KEYBOARD_MAX_LENGTH_LIMIT 1000
 
 //! Called when the send key is tapped with some text typed. The text is only valid during the
-//! call. Return true to take it: the keyboard then closes, after the call, so a window the call
-//! pushed stays on top. Return false, for example while the app is busy, to keep the keyboard
-//! and the text. A keyboard layer has no window to close: it clears its text instead, and the app
-//! destroys it when it likes, from this call too.
+//! call. Return true to take it: the keyboard window then closes, after the call, so a window the
+//! call pushed stays on top. Return false, for example while the app is busy, to keep the keyboard
+//! and the text. A keyboard layer is the app's to close or to clear, from this call too, and the
+//! value returned is not used.
 typedef bool (*KeyboardSubmitCallback)(const char *text, void *context);
 
 //! Called when the keyboard closes without the text being taken: Back, or the window removed
@@ -55,8 +57,8 @@ typedef void (*KeyboardCancelCallback)(void *context);
 //! Called whenever the text changes, for drafts. The text is only valid during the call.
 typedef void (*KeyboardChangeCallback)(const char *text, void *context);
 
-//! Called when the top of the keyboard moves, because the text field grew or shrank, with the
-//! new top as keyboard_layer_get_top() gives it. The app lays out its content above it.
+//! Called when the top of an overlay moves, because the text field grew or shrank, with the new
+//! top as keyboard_layer_get_top() gives it. The app lays out its content above it.
 typedef void (*KeyboardResizeCallback)(int16_t top, void *context);
 
 typedef struct KeyboardConfig {
@@ -64,7 +66,7 @@ typedef struct KeyboardConfig {
   const char *initial_text;
   //! Shown in the field while it is empty; NULL for "Message..."
   const char *placeholder;
-  //! A line above the field, such as "Reply"; NULL for none. A keyboard layer has no title.
+  //! A line above the field, such as "Reply"; NULL for none. An overlay has no title.
   const char *title;
   //! The label of the send key, 4 letters at most; NULL for "send"
   const char *send_label;
@@ -97,26 +99,36 @@ void keyboard_window_set_text(Window *window, const char *text);
 //! closed, from on_cancel on, the text is empty.
 size_t keyboard_window_get_text(Window *window, char *buffer, size_t size);
 
-//! A keyboard over the app's own window: the field, the suggestions and the keys at the bottom,
-//! with the rest of the window the app's. Create it for the window's bounds, add its layer to the
-//! window's root layer, above the app's own, and lay the app's content out above
-//! keyboard_layer_get_top().
+//! The keyboard as a layer of the app's own window. Create it for the window's bounds and add its
+//! layer to the window's root layer, above the app's own. The window is the app's: its stack, its
+//! Back and Select, its touch subscription, and when it closes.
 typedef struct KeyboardLayer KeyboardLayer;
+
+typedef enum KeyboardLayerStyle {
+  //! The whole window, laid out as the keyboard window is, title included: for an app that shows
+  //! the keyboard full screen in a window of its own making
+  KeyboardLayerStyleFull,
+  //! Over the lower part of the window, with shorter rows and no title: the field, the
+  //! suggestions and the keys at the bottom, and above keyboard_layer_get_top() the app's content,
+  //! still visible
+  KeyboardLayerStyleOverlay,
+} KeyboardLayerStyle;
 
 //! Creates the keyboard layer. The config and its strings are copied. Returns NULL where the
 //! keyboard is not supported or the memory is not there.
-KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *config);
+KeyboardLayer *keyboard_layer_create(GRect window_bounds, KeyboardLayerStyle style,
+                                     const KeyboardConfig *config);
 
 //! Removes the layer from its parent and destroys it. on_cancel is not called. The app may call
 //! it from the keyboard's own callbacks, which are not called again.
 void keyboard_layer_destroy(KeyboardLayer *keyboard);
 
 //! The layer to add to the window's root layer. It is as big as the window, so that the key under
-//! the finger and a swipe can reach above the keys, but it draws nothing above the keyboard.
+//! the finger and a swipe can reach above the keys, but an overlay draws nothing above its top.
 Layer *keyboard_layer_get_layer(KeyboardLayer *keyboard);
 
-//! The top of the keyboard in the window: everything above is the app's. It moves when the text
-//! field grows or shrinks, as on_resize says.
+//! The top of the keyboard in the window: everything above is the app's. An overlay's moves when
+//! the text field grows or shrinks, as on_resize says; a full keyboard's is 0.
 int16_t keyboard_layer_get_top(KeyboardLayer *keyboard);
 
 //! The app forwards its touch events here, from its own touch service handler. Returns true when

@@ -98,7 +98,8 @@ static void prv_resize(int16_t top, void *context) {
 static bool prv_list_submit(const char *text, void *context) {
   prv_add_line(text);
   prv_list_scroll_to(prv_list_scroll_max());
-  return true; // the keyboard clears itself and stays
+  keyboard_layer_set_text(s_keyboard, ""); // and it stays, for the next message
+  return true;
 }
 
 #if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
@@ -116,7 +117,9 @@ static void prv_list_touch(const TouchEvent *event, void *context) {
   s_drag_y = event->y;
 }
 
+// The window owns touch, and its taps on the keys must not be button presses too
 static void prv_list_appear(Window *window) {
+  window_set_touch_bridge_disabled(window, true);
   touch_service_subscribe(prv_list_touch, NULL);
 }
 
@@ -127,9 +130,11 @@ static void prv_list_disappear(Window *window) {
 
 #else
 
-static void prv_list_appear(Window *window) {}
+static void prv_list_appear(Window *window) {
+}
 
-static void prv_list_disappear(Window *window) {}
+static void prv_list_disappear(Window *window) {
+}
 
 #endif
 
@@ -146,7 +151,7 @@ static void prv_list_load(Window *window) {
     .on_submit = prv_list_submit,
     .on_resize = prv_resize,
   };
-  s_keyboard = keyboard_layer_create(bounds, &config);
+  s_keyboard = keyboard_layer_create(bounds, KeyboardLayerStyleOverlay, &config);
   bounds.size.h = s_keyboard ? keyboard_layer_get_top(s_keyboard) : bounds.size.h;
   s_list_layer = layer_create(bounds);
   layer_set_update_proc(s_list_layer, prv_list_draw);

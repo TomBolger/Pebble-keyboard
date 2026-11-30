@@ -44,14 +44,15 @@ static const char *const KB_ALPHA[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 static const char *const KB_SYMBOLS[3] = {"1234567890", "-/:;()$&@", ".,?!'\"+"};
 static const char *const KB_SYMBOLS_2[3] = {"[]{}#%^*+=", "_\\|~<>`;:", ".,?!'\"@"};
 
-// The keyboard is a layer over the app's content, the whole of the window's bounds so that the key
-// preview and the swipe trail can reach above the keys. A keyboard window is that layer in a
-// window of its own; its window is NULL for an overlay.
+// The keyboard is a layer of the app's window, the whole of the window's bounds so that the key
+// preview and the swipe trail can reach above the keys. A keyboard window is a full one in a
+// window of its own, which it closes on a submit; window is NULL otherwise.
 struct KeyboardLayer {
   Window *window;
   Layer *layer;
   Layer *moon; // Round: the space bar, a child that clips its circle to the cap
-  int16_t top; // of what the keyboard draws
+  bool full;   // the whole window, with the title; an overlay otherwise
+  int16_t top; // of what the keyboard draws: 0 when full
   KbLayout layout;
   KeyboardConfig config;
   GColor accent;
@@ -256,7 +257,7 @@ static void prv_update_cursor_view(Keyboard *k) {
   }
   k->first_line = (uint8_t)first;
   k->visible_lines = (uint8_t)visible;
-  int top = kb_layout_top(&k->layout, visible);
+  int top = k->full ? 0 : kb_layout_top(&k->layout, visible);
   if (top != k->top) {
     k->top = (int16_t)top;
     if (k->layer && k->config.on_resize) { // not while it is being created
@@ -647,17 +648,11 @@ static void prv_shift_expired(void *context) {
   k->shift_recent = false;
 }
 
-// The text was taken: a window closes, and an overlay is left empty for the app to close or reuse
+// The text was taken: a keyboard window closes, and a layer is the app's to close or clear
 static void prv_finish(Keyboard *k) {
-  if (k->destroyed) {
-    return; // by the callback
-  }
-  if (k->window) {
+  if (k->window && !k->destroyed) {
     k->finished = true;
     kb_window_remove(k->window);
-  } else {
-    prv_set_text(k, "");
-    prv_draft_changed(k);
   }
 }
 
@@ -1004,7 +999,7 @@ static void prv_draw_trail(Keyboard *k, GContext *ctx) {
 static void prv_draw(Layer *layer, GContext *ctx) {
   Keyboard *k = *(Keyboard **)layer_get_data(layer);
   GRect bounds = layer_get_bounds(layer);
-  // From the top of the keyboard down: above it is the app's, or the window's own dark grey
+  // From the top of the keyboard down: above an overlay is the app's
   graphics_context_set_fill_color(ctx, GColorDarkGray);
   graphics_fill_rect(ctx, GRect(0, k->top, bounds.size.w, bounds.size.h - k->top), 0, GCornerNone);
 
@@ -1343,10 +1338,6 @@ bool keyboard_layer_handle_touch(KeyboardLayer *k, const TouchEvent *event) {
   return taken;
 }
 
-static void prv_touch_handler(const TouchEvent *event, void *context) {
-  keyboard_layer_handle_touch(context, event);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Buttons: Up and Down move the cursor a character at a time, and a word at a time when held
 
@@ -1436,28 +1427,7 @@ static void prv_click_config(void *context) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The layer and the window
-
-static void prv_window_appear(Window *window) {
-  Keyboard *k = window_get_user_data(window);
-  if (!k->subscribed) {
-    touch_service_subscribe(prv_touch_handler, k);
-    k->subscribed = true;
-  }
-}
-
-static void prv_window_disappear(Window *window) {
-  Keyboard *k = window_get_user_data(window);
-  keyboard_layer_cancel_touch(k);
-  if (k->subscribed) {
-    touch_service_unsubscribe();
-    k->subscribed = false;
-  }
-}
-
-static void prv_destroy_window(void *window) {
-  window_destroy(window);
-}
+// The layer
 
 static void prv_free(Keyboard *k) {
   prv_reset_press(k);
@@ -1470,24 +1440,6 @@ static void prv_free(Keyboard *k) {
   layer_destroy(k->layer);
   kb_free(k->draft);
   kb_free(k);
-}
-
-static void prv_window_unload(Window *window) {
-  Keyboard *k = window_get_user_data(window);
-  bool cancelled = !k->finished;
-  if (k->subscribed) {
-    touch_service_unsubscribe();
-  }
-  KeyboardCancelCallback on_cancel = k->config.on_cancel;
-  void *context = k->config.context;
-  // The text calls find no keyboard from now on, on_cancel included
-  window_set_user_data(window, NULL);
-  prv_destroy(k);
-  // The window stack is still working with the window
-  app_timer_register(0, prv_destroy_window, window);
-  if (cancelled && on_cancel) {
-    on_cancel(context);
-  }
 }
 
 bool keyboard_is_supported(void) {
@@ -1503,8 +1455,8 @@ static Layer *prv_create_layer(GRect frame, Keyboard *k, LayerUpdateProc update)
   return layer;
 }
 
-// The keyboard for a window of these bounds, or for an overlay when there is no window yet
-static Keyboard *prv_create(const KeyboardConfig *config, GRect bounds, Window *window) {
+KeyboardLayer *keyboard_layer_create(GRect bounds, KeyboardLayerStyle style,
+                                     const KeyboardConfig *config) {
   if (!config || !keyboard_is_supported()) {
     return NULL;
   }
@@ -1516,12 +1468,12 @@ static Keyboard *prv_create(const KeyboardConfig *config, GRect bounds, Window *
   size_t max = config->max_length ? config->max_length : KEYBOARD_MAX_LENGTH_DEFAULT;
   k->capacity = KB_MIN(max, (size_t)KEYBOARD_MAX_LENGTH_LIMIT) + 1;
   k->draft = kb_alloc(k->capacity);
-  k->window = window;
+  k->full = style == KeyboardLayerStyleFull;
   k->config = *config;
   k->accent = gcolor_equal(config->accent, GColorClear) ? GColorCobaltBlue : config->accent;
   prv_copy_cstr(k->placeholder, sizeof(k->placeholder),
                 config->placeholder ? config->placeholder : "Message...");
-  if (window) {
+  if (k->full) {
     prv_copy_cstr(k->title, sizeof(k->title), config->title);
   }
   prv_copy_cstr(k->send_label, sizeof(k->send_label),
@@ -1533,7 +1485,7 @@ static Keyboard *prv_create(const KeyboardConfig *config, GRect bounds, Window *
   k->pressed = (KbHit){KbTargetNone, -1, -1};
   if (k->draft) {
     prv_set_text(k, config->initial_text);
-    kb_layout_compute(&k->layout, bounds.size.w, bounds.size.h, KB_ROUND, !window);
+    kb_layout_compute(&k->layout, bounds.size.w, bounds.size.h, KB_ROUND, !k->full);
     prv_wrap(k);
     prv_update_cursor_view(k);
     kb_words_init();
@@ -1556,33 +1508,6 @@ static Keyboard *prv_create(const KeyboardConfig *config, GRect bounds, Window *
     return NULL;
   }
   return k;
-}
-
-Window *keyboard_window_push(const KeyboardConfig *config) {
-  Window *window = window_create();
-  Keyboard *k =
-      window ? prv_create(config, layer_get_bounds(window_get_root_layer(window)), window) : NULL;
-  if (!k) {
-    window_destroy(window);
-    return NULL;
-  }
-  layer_add_child(window_get_root_layer(window), k->layer);
-  window_set_user_data(window, k);
-  window_set_background_color(window, GColorDarkGray);
-  // The window's own touch handling would act on what the keys cover
-  window_set_touch_bridge_disabled(window, true);
-  window_set_click_config_provider_with_context(window, prv_click_config, k);
-  kb_window_set_handlers(window, (WindowHandlers){
-                                   .appear = prv_window_appear,
-                                   .disappear = prv_window_disappear,
-                                   .unload = prv_window_unload,
-                                 });
-  kb_window_push(window);
-  return window;
-}
-
-KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *config) {
-  return prv_create(config, window_bounds, NULL);
 }
 
 void keyboard_layer_destroy(KeyboardLayer *k) {
@@ -1623,6 +1548,81 @@ void keyboard_layer_click_config(KeyboardLayer *k) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The window: a full keyboard layer in a window of the keyboard's own, hosted as an app would host
+// it, which also closes the window when the text is taken
+
+static void prv_window_touch(const TouchEvent *event, void *context) {
+  keyboard_layer_handle_touch(context, event);
+}
+
+static void prv_window_appear(Window *window) {
+  Keyboard *k = window_get_user_data(window);
+  if (!k->subscribed) {
+    touch_service_subscribe(prv_window_touch, k);
+    k->subscribed = true;
+  }
+}
+
+static void prv_window_disappear(Window *window) {
+  Keyboard *k = window_get_user_data(window);
+  keyboard_layer_cancel_touch(k);
+  if (k->subscribed) {
+    touch_service_unsubscribe();
+    k->subscribed = false;
+  }
+}
+
+static void prv_window_click_config(void *context) {
+  keyboard_layer_click_config(context);
+}
+
+static void prv_destroy_window(void *window) {
+  window_destroy(window);
+}
+
+static void prv_window_unload(Window *window) {
+  Keyboard *k = window_get_user_data(window);
+  bool cancelled = !k->finished;
+  if (k->subscribed) {
+    touch_service_unsubscribe();
+  }
+  KeyboardCancelCallback on_cancel = k->config.on_cancel;
+  void *context = k->config.context;
+  // The text calls find no keyboard from now on, on_cancel included
+  window_set_user_data(window, NULL);
+  keyboard_layer_destroy(k);
+  // The window stack is still working with the window
+  app_timer_register(0, prv_destroy_window, window);
+  if (cancelled && on_cancel) {
+    on_cancel(context);
+  }
+}
+
+Window *keyboard_window_push(const KeyboardConfig *config) {
+  Window *window = window_create();
+  Keyboard *k = window ? keyboard_layer_create(layer_get_bounds(window_get_root_layer(window)),
+                                               KeyboardLayerStyleFull, config)
+                       : NULL;
+  if (!k) {
+    window_destroy(window);
+    return NULL;
+  }
+  k->window = window;
+  layer_add_child(window_get_root_layer(window), k->layer);
+  window_set_user_data(window, k);
+  // The window's own touch handling would act on what the keys cover
+  window_set_touch_bridge_disabled(window, true);
+  window_set_click_config_provider_with_context(window, prv_window_click_config, k);
+  kb_window_set_handlers(window, (WindowHandlers){
+                                   .appear = prv_window_appear,
+                                   .disappear = prv_window_disappear,
+                                   .unload = prv_window_unload,
+                                 });
+  kb_window_push(window);
+  return window;
+}
+
 void keyboard_window_set_text(Window *window, const char *text) {
   keyboard_layer_set_text(window ? window_get_user_data(window) : NULL, text);
 }
@@ -1642,8 +1642,10 @@ Window *keyboard_window_push(const KeyboardConfig *config) {
   return NULL;
 }
 
-KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *config) {
+KeyboardLayer *keyboard_layer_create(GRect window_bounds, KeyboardLayerStyle style,
+                                     const KeyboardConfig *config) {
   (void)window_bounds;
+  (void)style;
   (void)config;
   return NULL;
 }
