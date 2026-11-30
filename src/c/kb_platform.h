@@ -26,7 +26,7 @@ size_t kb_data_read(uint32_t offset, void *buffer, size_t size);
 
 #elif defined(KEYBOARD_FIRMWARE)
 
-// Everything the keyboard takes from applib, from PebbleOS's glue
+// Everything the keyboard takes from applib, from PebbleOS's glue, which may set KB_WINDOW to 0
 #define KB_IMPLEMENTATION
 #include "kb_firmware.h"
 
@@ -78,4 +78,10 @@ static inline bool kb_touch_is_wake_only(const TouchEvent *event) {
   return has_flag && event->non_navigational;
 }
 
+#endif
+
+// The keyboard window, which needs kb_window_set_handlers(), kb_window_push() and
+// kb_window_remove(). A system that hosts the keyboard layer in windows of its own can do without.
+#ifndef KB_WINDOW
+#define KB_WINDOW 1
 #endif

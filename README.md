@@ -260,7 +260,8 @@ that knows which:
 - as this package, against the SDK;
 - inside PebbleOS, where `third_party/pebble_keyboard` is this repository as a submodule,
   `KEYBOARD_FIRMWARE` set, with a small glue file that gives it applib's headers, its heap
-  and its resource;
+  and its resource. The firmware hosts a full keyboard layer in windows of its own, so the
+  glue sets `KB_WINDOW` to 0 and the keyboard window is left out;
 - on a host, with `KEYBOARD_HOST`, for the tests.
 
 The layout and the text editing are plain C; the window, the drawing and the touch handling

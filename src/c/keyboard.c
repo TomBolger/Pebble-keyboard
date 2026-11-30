@@ -650,10 +650,14 @@ static void prv_shift_expired(void *context) {
 
 // The text was taken: a keyboard window closes, and a layer is the app's to close or clear
 static void prv_finish(Keyboard *k) {
+#if KB_WINDOW
   if (k->window && !k->destroyed) {
     k->finished = true;
     kb_window_remove(k->window);
   }
+#else
+  (void)k;
+#endif
 }
 
 static void prv_send(Keyboard *k) {
@@ -1548,6 +1552,8 @@ void keyboard_layer_click_config(KeyboardLayer *k) {
   }
 }
 
+#if KB_WINDOW
+
 // ---------------------------------------------------------------------------------------------
 // The window: a full keyboard layer in a window of the keyboard's own, hosted as an app would host
 // it, which also closes the window when the text is taken
@@ -1630,6 +1636,8 @@ void keyboard_window_set_text(Window *window, const char *text) {
 size_t keyboard_window_get_text(Window *window, char *buffer, size_t size) {
   return keyboard_layer_get_text(window ? window_get_user_data(window) : NULL, buffer, size);
 }
+
+#endif // KB_WINDOW
 
 #else // no touch screen
 
