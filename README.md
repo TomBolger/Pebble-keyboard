@@ -1,7 +1,7 @@
 # pebble-keyboard
 
-An on-screen touch keyboard for Pebble apps, in a window of its own with a text field
-above the keys. Qwerty letters, shift and caps lock, number and symbol pages, a
+An on-screen touch keyboard for Pebble apps, with a text field above the keys: in a window
+of its own, or as a layer over your own window that leaves the rest of the screen to you. Qwerty letters, shift and caps lock, number and symbol pages, a
 suggestion strip, autocorrect and swipe typing, from an English word list of about
 22,000 words. It is the keyboard of Pebblegram, as a package, with a layout that follows
 the circle on Round 2.
@@ -17,7 +17,7 @@ It also runs inside PebbleOS: the firmware builds these same source files, as it
 | --- | --- | --- |
 | gabbro (Pebble Round 2) | round | the keyboard, laid out for the circle |
 | emery (Pebble Time 2) | rectangular | the keyboard, as a phone keyboard |
-| aplite, basalt, chalk, diorite, flint | | nothing to type on: `keyboard_is_supported()` is false and `keyboard_window_push()` returns `NULL`. A few bytes of code. |
+| aplite, basalt, chalk, diorite, flint | | nothing to type on: `keyboard_is_supported()` is false, and `keyboard_window_push()` and `keyboard_layer_create()` return `NULL`. A few bytes of code. |
 
 The word list is a 100 KB resource that is in the app on gabbro and emery only. The code
 adds about 15 KB on those two.
@@ -84,7 +84,7 @@ size_t keyboard_window_get_text(Window *window, char *buffer, size_t size);
 | --- | --- |
 | `initial_text` | The text to start with, the cursor after it. |
 | `placeholder` | Shown in the field while it is empty. `"Message..."` if `NULL`. |
-| `title` | A line above the field. None if `NULL`. |
+| `title` | A line above the field. None if `NULL`; the overlay has none. |
 | `send_label` | The send key's label, 4 letters at most. `"send"` if `NULL`. |
 | `max_length` | The most bytes of text. 0 is 400; the limit is 1000. |
 | `accent` | The cursor, the field's outline, send and the pressed key. `GColorCobaltBlue` if clear. |
@@ -92,15 +92,70 @@ size_t keyboard_window_get_text(Window *window, char *buffer, size_t size);
 | `on_submit` | `bool (*)(const char *text, void *context)`, when send is tapped with text typed. Return `true` to take it, and the keyboard closes after the call, so a window the call pushed stays on top. Return `false`, say while the app is busy, to keep the keyboard open with its text. The text has no trailing spaces and is only valid during the call. |
 | `on_cancel` | `void (*)(void *context)`, when the keyboard closes without the text being taken: Back, or the window removed from under it. Not called after a submit that returned `true`. |
 | `on_change` | `void (*)(const char *text, void *context)`, whenever the text changes, for drafts. |
-| `context` | Passed to the three callbacks. |
+| `on_resize` | `void (*)(int16_t top, void *context)`, when the top of the keyboard moves because the text field grew or shrank. For [the overlay](#over-your-own-window). |
+| `context` | Passed to the callbacks. |
 
 The config and its strings are copied. `keyboard_window_set_text()` replaces the text, such
 as with a draft from the phone; call it only while the window is on the stack, which is
 from `keyboard_window_push()` until `on_submit` returns `true` or `on_cancel` runs.
 
-While the keyboard is on screen it owns the touch service: it subscribes when its window
-appears and unsubscribes when it goes. An app that uses `touch_service_subscribe()` for its
-own window subscribes again from that window's appear handler.
+While the keyboard window is on screen it owns the touch service: it subscribes when its
+window appears and unsubscribes when it goes. An app that uses `touch_service_subscribe()`
+for its own window subscribes again from that window's appear handler.
+
+### Over your own window
+
+The keyboard can be a layer of your window instead, drawn over the lower part of it: the
+field above the keys, growing a line at a time, and your content, still visible and
+touchable, above that. The layer is as big as the window so that the key under the finger
+and a swipe can reach above the keys, but it draws nothing above `keyboard_layer_get_top()`.
+
+```c
+KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *config);
+void keyboard_layer_destroy(KeyboardLayer *keyboard);
+Layer *keyboard_layer_get_layer(KeyboardLayer *keyboard);
+int16_t keyboard_layer_get_top(KeyboardLayer *keyboard);
+bool keyboard_layer_handle_touch(KeyboardLayer *keyboard, const TouchEvent *event);
+void keyboard_layer_click_config(KeyboardLayer *keyboard);
+void keyboard_layer_set_text(KeyboardLayer *keyboard, const char *text);
+size_t keyboard_layer_get_text(KeyboardLayer *keyboard, char *buffer, size_t size);
+```
+
+- Create it with the window's bounds and add `keyboard_layer_get_layer()` to the window's
+  root layer, above your own layers. The config is copied, as for the window.
+- Your content ends at `keyboard_layer_get_top()`. When the text field grows or shrinks,
+  `on_resize` is called with the new top: lay your content out again there. It is not called
+  while the layer is being created; ask for the top then.
+- The layer never subscribes to touch: you own the touch service, and forward every event to
+  `keyboard_layer_handle_touch()`. It returns `true` for the events of a touch that began on
+  the keyboard, a swipe that goes up into your content included, and `false` for the rest,
+  which are yours to scroll with.
+- Call `keyboard_layer_click_config()` from your click config provider to give Up and Down to
+  the keyboard, for moving the cursor. Back and Select stay yours.
+- `on_submit` works as before, but there is no window to close: when it returns `true` the
+  layer clears its text and stays, and you destroy it when you like, not from inside the
+  callback. `on_cancel` is never called: closing is yours.
+
+```c
+static void prv_resize(int16_t top, void *context) {
+  layer_set_frame(s_chat_layer, GRect(0, 0, bounds.size.w, top));
+}
+
+static void prv_touch(const TouchEvent *event, void *context) {
+  if (!keyboard_layer_handle_touch(s_keyboard, event)) {
+    // scroll the chat
+  }
+}
+
+// In the window's load handler
+s_keyboard = keyboard_layer_create(bounds, &(KeyboardConfig){.on_resize = prv_resize, ...});
+layer_add_child(root, keyboard_layer_get_layer(s_keyboard));
+```
+
+In the overlay the rows are shorter than in the window, and on a round watch they sit lower,
+so that the app keeps the top of the screen: on Round 2 the field's top is 84 px down with one
+line of text and 64 with two, on Time 2 it is 86 and 66, with three lines at most.
+[`example/`](example) shows both: Down opens a keyboard over a list of messages.
 
 ## How it types
 
@@ -157,6 +212,8 @@ rest, and the bottom row left margins either side of a wide space bar.
   cursor.
 - The text field is a pill of up to two lines, the suggestions are above the keys, and the
   title is above the field.
+- The overlay's rows are 24 px, and the space bar a cap 28 px deep, so the keys are the
+  bottom 125 px of the circle.
 
 The numbers and symbols pages have the same keys in the same places. Rectangular watches
 have the grid of Pebblegram's keyboard: shift on the left of the `zxcvbnm` row, delete on
@@ -204,11 +261,11 @@ package yet. To move it over:
    and the whole `#if TOUCH_KEYBOARD_AVAILABLE` block with its `s_kb_*` state. The package
    brings its own `KB_WORDS`.
 2. Keep Pebblegram's own part, which is the conversation: the draft, the pending message and
-   what the phone says back. `open_touch_keyboard()` becomes a call that pushes the window:
+   what the phone says back. `open_touch_keyboard()` becomes a call that creates the keyboard layer:
 
    | Pebblegram | pebble-keyboard |
    | --- | --- |
-   | `open_touch_keyboard(mode, target, initial)` | `keyboard_window_push(&config)` |
+   | `open_touch_keyboard(mode, target, initial)` | `keyboard_layer_create(bounds, &config)` |
    | `initial_text` | `.initial_text` |
    | `kb_placeholder()`: `Reply...`, `Edit message...`, `Message...` | `.placeholder` |
    | `kb_send_label()`: `save` while editing | `.send_label = "save"` |
@@ -217,21 +274,33 @@ package yet. To move it over:
    | `APP_COLOR` | `.accent` |
    | `kb_send()` | `.on_submit`: send the command, return `false` if the outbox is busy, `true` once it is sent |
    | `kb_save_draft()` after each change | `.on_change`, with the same retry timer |
-   | `touch_keyboard_draft_received()` | `keyboard_window_set_text()` while the window is up |
-   | closing with Back, keeping the draft | `.on_cancel`; the draft is already saved from `.on_change` |
+   | `touch_keyboard_draft_received()` | `keyboard_layer_set_text()` while the layer exists |
+   | closing with Back, keeping the draft | Back calls `keyboard_layer_destroy()`; the draft is already saved from `.on_change` |
 
-3. Subscribe to touch again when the chat window appears. The keyboard unsubscribes when it
-   goes, so `main_window_appear` calls `touch_service_subscribe(touch_handler, NULL)` and
-   `window_set_touch_bridge_disabled(s_main_window, true)` again.
-4. Take out what only the overlay needed: `touch_keyboard_viewport_height()` and the
-   resizing of the chat above the keys, `s_kb_redraw_only`, and the key preview and field
-   drawing. The keyboard is a window now, so the chat is not visible above it. The chat
-   scrolls to the newest message as soon as the keyboard closes, which is where the
-   "pending" bubble is added: do that in `on_submit`, after the send succeeds.
+3. Keep the conversation visible, as before, by using the overlay and not the window:
+   `open_touch_keyboard()` creates a `KeyboardLayer` for the chat window's bounds with
+   `keyboard_layer_create()` and adds its layer on top of the chat's. Pebblegram keeps
+   its touch subscription, and passes each event to `keyboard_layer_handle_touch()` first,
+   in the place where it called `kb_handle_touch()`: when that returns `false` the chat
+   scrolls and taps as it does with no keyboard. A tap on the chat puts the keyboard away,
+   as it did. Up and Down move the cursor if `main_click_config` calls
+   `keyboard_layer_click_config()` while the keyboard is open; Back calls
+   `keyboard_layer_destroy()`, and Select stays Pebblegram's.
+4. Replace `touch_keyboard_viewport_height()` with `keyboard_layer_get_top()`, and the
+   re-layout of the chat when the field changed height with `.on_resize`. Take out what
+   the library draws: `s_kb_redraw_only`, the key preview, the field and the keys.
+   `.on_submit` sends and returns `true`, which clears the field; add the "pending" bubble
+   there, and close the keyboard afterwards if Pebblegram does not keep it open.
 5. Use `keyboard_is_supported()` where `touch_keyboard_supported()` was.
 
-What changes for the user is that the keyboard fills the screen instead of leaving the
-conversation visible above it, and that Round 2 gets the new layout.
+If you would rather use the window, `keyboard_window_push()` takes the whole screen and
+subscribes to touch itself, so `main_window_appear` subscribes again when the keyboard goes
+(`touch_service_subscribe(touch_handler, NULL)` and
+`window_set_touch_bridge_disabled(s_main_window, true)`), and the conversation is not
+visible above it.
+
+What changes for the user is that Round 2 gets the new layout. The conversation stays
+visible above the keys as it was.
 
 ## Tests
 

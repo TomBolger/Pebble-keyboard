@@ -69,9 +69,11 @@ static void prv_even_row(KbRow *row, int count, int left, int span) {
   row->count = (uint8_t)count;
 }
 
-static void prv_round(KbLayout *l, int size) {
-  int rh = SCALE(28, size);
-  int top0 = l->height / 2 - SCALE(18, size);
+// The overlay has shorter rows, and the keys go down until the space bar is a cap 28 px deep, so
+// that the app's own content keeps the top of the circle
+static void prv_round(KbLayout *l, int size, bool overlay) {
+  int rh = SCALE(overlay ? 24 : 28, size);
+  int top0 = overlay ? l->height - SCALE(29, size) - 4 * rh : l->height / 2 - SCALE(18, size);
   int inset = 2;
 
   for (int r = 0; r < 4; r++) {
@@ -141,10 +143,10 @@ static void prv_round(KbLayout *l, int size) {
   l->field_max_lines = 2;
 }
 
-// Rectangular screens: a grid 20 units wide, as the keyboard of Pebblegram has always had
-static void prv_rect(KbLayout *l, int size) {
-  (void)size;
-  int rh = 26;
+// Rectangular screens: a grid 20 units wide, as the keyboard of Pebblegram has always had. The
+// overlay has its rows, 22 px tall.
+static void prv_rect(KbLayout *l, bool overlay) {
+  int rh = overlay ? 22 : 26;
   int span = l->width - 4;
   int top0 = l->height - 3 - rh * 4;
   for (int r = 0; r < 4; r++) {
@@ -183,12 +185,12 @@ static void prv_rect(KbLayout *l, int size) {
   l->field_max_lines = 3;
 }
 
-void kb_layout_compute(KbLayout *l, int width, int height, bool round) {
+void kb_layout_compute(KbLayout *l, int width, int height, bool round, bool overlay) {
   *l = (KbLayout){.width = (int16_t)width, .height = (int16_t)height, .round = round};
   if (round) {
-    prv_round(l, MIN(width, height));
+    prv_round(l, MIN(width, height), overlay);
   } else {
-    prv_rect(l, MIN(width, height));
+    prv_rect(l, overlay);
   }
   l->field_bottom = (int16_t)(l->strip.y - 2);
   int top = l->field_bottom - (l->field_max_lines * KB_LINE_H + KB_FIELD_PAD * 2);
@@ -205,6 +207,10 @@ void kb_layout_compute(KbLayout *l, int width, int height, bool round) {
 KbRect kb_layout_field(const KbLayout *l, int lines) {
   int h = lines * KB_LINE_H + KB_FIELD_PAD * 2;
   return (KbRect){l->field_x, (int16_t)(l->field_bottom - h), l->field_w, (int16_t)h};
+}
+
+int kb_layout_top(const KbLayout *l, int lines) {
+  return kb_layout_field(l, lines).y - KB_FIELD_GAP;
 }
 
 KbRect kb_layout_strip_slot(const KbLayout *l, int slot) {
