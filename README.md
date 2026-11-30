@@ -133,8 +133,8 @@ size_t keyboard_layer_get_text(KeyboardLayer *keyboard, char *buffer, size_t siz
 - Call `keyboard_layer_click_config()` from your click config provider to give Up and Down to
   the keyboard, for moving the cursor. Back and Select stay yours.
 - `on_submit` works as before, but there is no window to close: when it returns `true` the
-  layer clears its text and stays, and you destroy it when you like, not from inside the
-  callback. `on_cancel` is never called: closing is yours.
+  layer clears its text and stays, and you destroy it when you like, from the callback
+  too. `on_cancel` is never called: closing is yours.
 
 ```c
 static void prv_resize(int16_t top, void *context) {

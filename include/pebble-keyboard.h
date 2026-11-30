@@ -44,7 +44,7 @@
 //! call. Return true to take it: the keyboard then closes, after the call, so a window the call
 //! pushed stays on top. Return false, for example while the app is busy, to keep the keyboard
 //! and the text. A keyboard layer has no window to close: it clears its text instead, and the app
-//! destroys it when it likes, but not from inside this call.
+//! destroys it when it likes, from this call too.
 typedef bool (*KeyboardSubmitCallback)(const char *text, void *context);
 
 //! Called when the keyboard closes without the text being taken: Back, or the window removed
@@ -107,7 +107,8 @@ typedef struct KeyboardLayer KeyboardLayer;
 //! keyboard is not supported or the memory is not there.
 KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *config);
 
-//! Removes the layer from its parent and destroys it. on_cancel is not called.
+//! Removes the layer from its parent and destroys it. on_cancel is not called. The app may call
+//! it from the keyboard's own callbacks, which are not called again.
 void keyboard_layer_destroy(KeyboardLayer *keyboard);
 
 //! The layer to add to the window's root layer. It is as big as the window, so that the key under

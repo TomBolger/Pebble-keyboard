@@ -72,7 +72,9 @@ struct KeyboardLayer {
   bool caps_lock;
   bool shift_recent; // a second tap on shift now is caps lock
   bool subscribed;   // the window is subscribed to touch
-  bool finished;
+  bool finished;     // takes no more input
+  bool destroyed;    // by the app, from a callback: freed once busy is back to 0
+  uint8_t busy;      // the keyboard's own handlers under way, which may call the app
   AppTimer *shift_timer;
   AppTimer *repeat_timer;
   AppTimer *button_timer; // Up or Down held: steps a word at a time
@@ -106,6 +108,35 @@ struct KeyboardLayer {
 };
 
 typedef KeyboardLayer Keyboard;
+
+static void prv_free(Keyboard *k);
+
+// The app may destroy the keyboard from any of its callbacks, and those run deep inside the
+// keyboard's handling of a touch, a button or a timer: the keyboard is then freed when that
+// handling returns.
+static void prv_enter(Keyboard *k) {
+  k->busy++;
+}
+
+static void prv_leave(Keyboard *k) {
+  if (--k->busy == 0 && k->destroyed) {
+    prv_free(k);
+  }
+}
+
+static void prv_destroy(Keyboard *k) {
+  k->finished = true;
+  k->config.on_submit = NULL;
+  k->config.on_cancel = NULL;
+  k->config.on_change = NULL;
+  k->config.on_resize = NULL;
+  if (k->busy) {
+    k->destroyed = true;
+    layer_remove_from_parent(k->layer); // whose window may be destroyed first
+  } else {
+    prv_free(k);
+  }
+}
 
 static void prv_dirty(Keyboard *k) {
   if (k->layer) {
@@ -599,12 +630,14 @@ static void prv_repeat_callback(void *context) {
   if (!k->press_active || !prv_hit_is(k, k->pressed, KbKindDelete) || k->cursor == 0) {
     return;
   }
+  prv_enter(k);
   if (++k->repeats > KB_WORD_DELETE_AFTER) {
     prv_delete_word(k);
   } else {
     prv_delete(k);
   }
   k->repeat_timer = app_timer_register(KB_REPEAT_MS, prv_repeat_callback, k);
+  prv_leave(k);
 }
 
 static void prv_shift_expired(void *context) {
@@ -615,6 +648,9 @@ static void prv_shift_expired(void *context) {
 
 // The text was taken: a window closes, and an overlay is left empty for the app to close or reuse
 static void prv_finish(Keyboard *k) {
+  if (k->destroyed) {
+    return; // by the callback
+  }
   if (k->window) {
     k->finished = true;
     kb_window_remove(k->window);
@@ -1250,10 +1286,7 @@ static void prv_touch_up(Keyboard *k, GPoint point, KbHit hit) {
   prv_dirty(k);
 }
 
-bool keyboard_layer_handle_touch(KeyboardLayer *k, const TouchEvent *event) {
-  if (!k || !event || k->finished) {
-    return false;
-  }
+static bool prv_handle_touch(Keyboard *k, const TouchEvent *event) {
   // A touch that only woke the screen does nothing, from its touchdown to its liftoff, and is
   // no one else's either
   if (kb_touch_is_wake_only(event)) {
@@ -1282,6 +1315,16 @@ bool keyboard_layer_handle_touch(KeyboardLayer *k, const TouchEvent *event) {
       break;
   }
   return true;
+}
+
+bool keyboard_layer_handle_touch(KeyboardLayer *k, const TouchEvent *event) {
+  if (!k || !event || k->finished) {
+    return false;
+  }
+  prv_enter(k);
+  bool taken = prv_handle_touch(k, event);
+  prv_leave(k);
+  return taken;
 }
 
 static void prv_touch_handler(const TouchEvent *event, void *context) {
@@ -1335,17 +1378,21 @@ static int prv_button_dir(ClickRecognizerRef recognizer) {
 
 static void prv_button_click(ClickRecognizerRef recognizer, void *context) {
   Keyboard *k = context;
+  prv_enter(k);
   uint16_t before = k->cursor;
   prv_step_char(k, prv_button_dir(recognizer));
   prv_button_moved(k, before);
+  prv_leave(k);
 }
 
 static void prv_button_word(void *context) {
   Keyboard *k = context;
+  prv_enter(k);
   uint16_t before = k->cursor;
   prv_step_word(k, k->button_dir);
   prv_button_moved(k, before);
   k->button_timer = app_timer_register(KB_BUTTON_WORD_MS, prv_button_word, k);
+  prv_leave(k);
 }
 
 static void prv_button_hold(ClickRecognizerRef recognizer, void *context) {
@@ -1419,7 +1466,7 @@ static void prv_window_unload(Window *window) {
   void *context = k->config.context;
   // The text calls find no keyboard from now on, on_cancel included
   window_set_user_data(window, NULL);
-  prv_free(k);
+  prv_destroy(k);
   // The window stack is still working with the window
   app_timer_register(0, prv_destroy_window, window);
   if (cancelled && on_cancel) {
@@ -1524,7 +1571,7 @@ KeyboardLayer *keyboard_layer_create(GRect window_bounds, const KeyboardConfig *
 
 void keyboard_layer_destroy(KeyboardLayer *k) {
   if (k) {
-    prv_free(k);
+    prv_destroy(k);
   }
 }
 
@@ -1540,8 +1587,10 @@ void keyboard_layer_set_text(KeyboardLayer *k, const char *text) {
   if (!k || k->finished) {
     return;
   }
+  prv_enter(k);
   prv_set_text(k, text);
   prv_draft_changed(k);
+  prv_leave(k);
 }
 
 size_t keyboard_layer_get_text(KeyboardLayer *k, char *buffer, size_t size) {
